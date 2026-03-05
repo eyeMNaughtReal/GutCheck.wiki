@@ -17,11 +17,13 @@ Welcome to the GutCheck project wiki! This resource is designed to help contribu
 ---
 
 ## Project Overview
+
 GutCheck is a SwiftUI-based iOS app for gastrointestinal symptom tracking, meal logging, and AI-powered analysis. It uses Firebase, Core Data, and HealthKit for data management and analytics.
 
 ---
 
 ## Architecture & File Structure
+
 - **GutCheck/**: Main app entry, configuration, and resources.
 - **Models/**: Core data structures (Meal, Symptom, UserProfile, FoodItem).
 - **Views/**: UI screens, organized by feature (Dashboard, MealLogging, SymptomLogging, Calendar, Analysis, Settings, Authentication).
@@ -33,6 +35,7 @@ GutCheck is a SwiftUI-based iOS app for gastrointestinal symptom tracking, meal 
 ---
 
 ## Development Workflow
+
 - Use feature branches for all new work.
 - Submit pull requests for code review.
 - Write unit and UI tests for new features.
@@ -43,89 +46,93 @@ GutCheck is a SwiftUI-based iOS app for gastrointestinal symptom tracking, meal 
 ---
 
 ## CI/CD & Automation
-- Use a GitHub Actions workflow (see `ios.yml` example below) for automated build and test on PRs and pushes to `main`.
-- Ensure all build/test steps use the correct working directory if your `.xcodeproj` is in a subfolder.
 
-**Example iOS Workflow:**
-```yaml
-name: iOS starter workflow
-on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-jobs:
-  build:
-    name: Build and Test default scheme using any available iPhone simulator
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set Default Scheme
-        run: |
-          scheme_list=$(xcodebuild -list -json | tr -d "\n")
-          default=$(echo $scheme_list | ruby -e "require 'json'; puts JSON.parse(STDIN.gets)['project']['targets'][0]")
-          echo $default | cat >default
-          echo Using default scheme: $default
-        working-directory: GutCheck
-      - name: Build
-        env:
-          scheme: ${{ 'default' }}
-          platform: ${{ 'iOS Simulator' }}
-        run: |
-          device=`xcrun xctrace list devices 2>&1 | grep -oE 'iPhone.*?[^\(]+' | head -1 | awk '{$1=$1;print}' | sed -e "s/ Simulator$//"`
-          if [ $scheme = default ]; then scheme=$(cat default); fi
-          if [ "`ls -A | grep -i \\.xcworkspace$`" ]; then filetype_parameter="workspace" && file_to_build="`ls -A | grep -i \\.xcworkspace$`"; else filetype_parameter="project" && file_to_build="`ls -A | grep -i \\.xcodeproj$`"; fi
-          file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
-          xcodebuild build-for-testing -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -destination "platform=$platform,name=$device"
-        working-directory: GutCheck
-      - name: Test
-        env:
-          scheme: ${{ 'default' }}
-          platform: ${{ 'iOS Simulator' }}
-        run: |
-          device=`xcrun xctrace list devices 2>&1 | grep -oE 'iPhone.*?[^\(]+' | head -1 | awk '{$1=$1;print}' | sed -e "s/ Simulator$//"`
-          if [ $scheme = default ]; then scheme=$(cat default); fi
-          if [ "`ls -A | grep -i \\.xcworkspace$`" ]; then filetype_parameter="workspace" && file_to_build="`ls -A | grep -i \\.xcworkspace$`"; else filetype_parameter="project" && file_to_build="`ls -A | grep -i \\.xcodeproj$`"; fi
-          file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
-          xcodebuild test-without-building -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -destination "platform=$platform,name=$device"
-        working-directory: GutCheck
-```
+The repository uses two GitHub Actions workflows:
+
+### `ios.yml` — iOS Build & Test
+
+Triggers on `push` and `pull_request` to `main` and `development`. Runs on `macos-15` with Xcode 16.2.
+
+**Key steps:**
+1. Checkout code (`actions/checkout@v4`)
+2. Set up Xcode 16.2
+3. Cache Swift Package Manager and DerivedData
+4. Create a mock `GoogleService-Info.plist` (real config is not committed)
+5. Resolve Swift Package dependencies
+6. **Prepare iOS Simulator** — detects an available simulator UDID dynamically and downloads the iOS platform runtime if not installed. Exports `SIMULATOR_UDID` to the environment.
+7. Build with `xcodebuild` using `-destination "id=$SIMULATOR_UDID"`
+8. Run unit tests (UI tests skipped in CI) with code coverage enabled
+9. Upload coverage to Codecov
+10. Upload build logs as artifacts on failure
+
+> ⚠️ **Important:** Do not use `-destination "platform=iOS Simulator,name=iPhone 16,OS=latest"` — the iOS runtime is not pre-installed on GitHub-hosted `macos-15` runners and this will fail with exit code 70. Always use the UDID-based destination resolved at runtime.
+
+### `codeql.yml` — CodeQL Security Analysis
+
+Triggers on `push` and `pull_request` to `main` and `development`, and on a weekly schedule (Mondays at 08:00 UTC).
+
+Analyzes two language targets:
+- **swift** (runs on `macos-15`, build-mode: manual)
+- **actions** (runs on `ubuntu-latest`, build-mode: none)
+
+**Key notes:**
+- Uses `actions/checkout@v4`
+- The **Default CodeQL setup** in repository Security settings must be **disabled**. Running both the default setup and this advanced workflow simultaneously causes a SARIF conflict: `CodeQL analyses from advanced configurations cannot be processed when the default setup is enabled`.
+- The Swift job uses a UDID-based simulator destination (same pattern as `ios.yml`) to avoid the iOS runtime not-installed error.
+- Branch triggers must match the actual branch names in use (`development`, not `develop`).
+
+### Action Version Reference
+
+| Action | Version in use |
+|---|---|
+| `actions/checkout` | `@v4` |
+| `actions/cache` | `@v5` |
+| `actions/upload-artifact` | `@v4` |
+| `codecov/codecov-action` | `@v5` |
+| `maxim-lobanov/setup-xcode` | `@v1` |
+| `github/codeql-action/init` | `@v4` |
+| `github/codeql-action/analyze` | `@v4` |
 
 ---
 
 ## Testing
+
 - Unit tests for all major features in `Tests/`.
 - UI tests for authentication and core flows.
 - Run tests locally before pushing or opening a PR.
+- UI tests are skipped in CI (`-skip-testing:GutCheckUITests`) to reduce build time.
 
 ---
 
 ## Troubleshooting
+
 - **Build Issues:** Try deleting DerivedData and resetting Swift Package dependencies.
-- **Simulator Issues:** Reset the simulator or clean the build folder if UI tests fail to launch.
-- **Firebase:** Ensure `GoogleService-Info.plist` is present (not checked into git).
+- **Simulator Issues (exit code 70):** This means `xcodebuild` cannot find a matching iOS Simulator destination. Do not use `OS:latest` or `name:iPhone 16` — use the UDID-based destination pattern in `ios.yml`. If the iOS runtime is missing, the workflow will download it automatically via `xcodebuild -downloadPlatform iOS`.
+- **Firebase:** Ensure `GoogleService-Info.plist` is present locally (not checked into git). The CI workflow generates a mock version automatically.
 - **CI Failures:** Check the GitHub Actions logs for dependency or test failures.
-- **Xcode Version:** Ensure your project format matches the Xcode version available on GitHub Actions.
+- **Xcode Version:** The project targets Xcode 16.2 (`macos-15` runner). Ensure your local Xcode version matches to avoid project format mismatches.
+- **CodeQL SARIF conflict:** If you see `CodeQL analyses from advanced configurations cannot be processed when the default setup is enabled`, go to **Settings → Security → Code security and analysis** and disable the Default CodeQL setup.
 
 ---
 
 ## Code Citations
-This project’s CI workflow is inspired by open-source examples:
-- [kokwanimohit1803/CICDExample](https://github.com/kokwanimohit1803/CICDExample/tree/99722724566d22b5dc680b4f31cd05443b6810bb/.github/workflows/ios.yml)
-- [prplecake/Swift-Landmarks](https://github.com/prplecake/Swift-Landmarks/tree/052b236cf8907679ed38cad05e5cf9f5db4d817b/.github/workflows/ios.yml)
-- [Cay-Zhang/RSSBud (MIT License)](https://github.com/Cay-Zhang/RSSBud/tree/e6c6af73215bacfc87f51296451831744cb9cd46/.github/workflows/ios.yml)
-- [jiamitegong118/666](https://github.com/jiamitegong118/666/tree/0f242c4735943614b21fe0b140b3971ff9c9349a/ci/ios.yml)
-- [OpenEmu/OpenEmu](https://github.com/OpenEmu/OpenEmu/tree/375f1b6705065549d3235688353743b5a87cc3f2/.github/workflows/objective-c-xcode.yml)
+
+This project's CI workflow is inspired by open-source examples:
+- kokwanimohit1803/CICDExample
+- prplecake/Swift-Landmarks
+- Cay-Zhang/RSSBud (MIT License)
+- jiamitegong118/666
+- OpenEmu/OpenEmu
 
 ---
 
 ## Resources
-- [GutCheck_Developer_Guide.md](GutCheck_Developer_Guide.md)
-- [GutCheck_Architecture_Plan.md](GutCheck_Architecture_Plan.md)
-- [CONTRIBUTING.md](CONTRIBUTING.md)
-- [README.md](README.md)
+
+- GutCheck_Developer_Guide.md
+- GutCheck_Architecture_Plan.md
+- CONTRIBUTING.md
+- README.md
 
 ---
 
-_Last Updated: July 2025_
+_Last Updated: March 2026_
